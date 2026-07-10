@@ -1,0 +1,188 @@
+// ============================================================================
+// MarketAI – Prisma Schema
+// AI-automated marketing SaaS for local businesses
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── User ───────────────────────────────────────────────────────────────────
+// Core auth entity. Each user owns one or more business profiles.
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  passwordHash  String   // bcrypt hash; never store plaintext
+  avatarUrl     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  businessProfiles BusinessProfile[]
+  campaigns        Campaign[]
+
+  @@map("users")
+}
+
+// ─── BusinessProfile ────────────────────────────────────────────────────────
+// Stores connected platform credentials and business metadata.
+// Access tokens are encrypted at rest via application-layer AES-256-GCM.
+model BusinessProfile {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Business info
+  businessName    String
+  businessType    String?   // e.g. "restaurant", "salon", "retail"
+  address         String?
+  phone           String?
+  website         String?
+
+  // ── Instagram Integration ──
+  instagramAccountId    String?   // IG Professional account ID
+  instagramAccessToken  String?   // Encrypted long-lived token
+  instagramTokenExpiry  DateTime?
+  instagramConnected    Boolean   @default(false)
+
+  // ── Google Business Profile Integration ──
+  googleAccountId       String?   // GBP location/account ID
+  googleAccessToken     String?   // Encrypted OAuth token
+  googleRefreshToken    String?   // Encrypted refresh token
+  googleTokenExpiry     DateTime?
+  googleConnected       Boolean   @default(false)
+
+  // ── Facebook Pages Integration ──
+  facebookPageId        String?   // Facebook Page ID
+  facebookPageName      String?   // Page display name
+  facebookAccessToken   String?   // Encrypted page-level token
+  facebookTokenExpiry   DateTime?
+  facebookConnected     Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  mediaAssets MediaAsset[]
+  campaigns   Campaign[]
+
+  @@map("business_profiles")
+}
+
+// ─── MediaAsset ─────────────────────────────────────────────────────────────
+// Original user-uploaded media. NO AI-generated imagery allowed.
+// Stores the raw file reference and validated aspect ratio.
+enum AspectRatio {
+  PORTRAIT_9_16  // Reels / Shorts (1080×1920)
+  LANDSCAPE_16_9 // Standard widescreen (1920×1080)
+  SQUARE_1_1     // Feed posts (1080×1080)
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+model MediaAsset {
+  id                String      @id @default(cuid())
+  businessProfileId String
+  businessProfile   BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+
+  fileName      String
+  fileUrl       String        // Cloud storage URL (S3/GCS)
+  fileSize      Int           // bytes
+  mimeType      String        // e.g. "image/jpeg", "video/mp4"
+  mediaType     MediaType
+  aspectRatio   AspectRatio
+  width         Int?
+  height        Int?
+  durationMs    Int?          // video duration in milliseconds
+  isOriginal    Boolean       @default(true)  // enforces authenticity constraint
+  uploadedAt    DateTime      @default(now())
+
+  campaigns CampaignMedia[]
+
+  @@map("media_assets")
+}
+
+// ─── Campaign ───────────────────────────────────────────────────────────────
+// Represents a single marketing campaign with promotional parameters
+// and AI-generated copy.
+enum CampaignStatus {
+  DRAFT
+  GENERATING     // Claude is generating copy
+  REVIEW         // Awaiting user approval
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+enum CampaignPlatform {
+  INSTAGRAM
+  GOOGLE_BUSINESS
+  BOTH
+}
+
+model Campaign {
+  id                String      @id @default(cuid())
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessProfileId String
+  businessProfile   BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+
+  // ── Promotional Parameters (input to Claude) ──
+  title             String
+  promotionType     String?     // e.g. "discount", "flash_sale", "new_arrival", "event"
+  discountValue     String?     // e.g. "30%", "$15 off", "BOGO"
+  promoCode         String?
+  startDate         DateTime?
+  endDate           DateTime?   // expiration date for urgency
+  targetAudience    String?     // e.g. "local families", "young professionals"
+  additionalContext String?     // free-form business context
+
+  // ── AI-Generated Output ──
+  generatedCaption    String?   @db.Text  // Claude-generated social copy
+  generatedHashtags   String[]            // extracted hashtags
+  generatedCtaText    String?             // call-to-action text
+  promptUsed          String?   @db.Text  // stored for auditability
+
+  // ── Scheduling & Status ──
+  platform          CampaignPlatform @default(BOTH)
+  status            CampaignStatus   @default(DRAFT)
+  scheduledAt       DateTime?
+  publishedAt       DateTime?
+  errorMessage      String?
+
+  // ── Platform Post IDs (post-publish) ──
+  instagramPostId   String?
+  googlePostId      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  media CampaignMedia[]
+
+  @@index([userId])
+  @@index([businessProfileId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("campaigns")
+}
+
+// ─── CampaignMedia (join table) ─────────────────────────────────────────────
+// Many-to-many: a campaign can use multiple media assets.
+model CampaignMedia {
+  id          String     @id @default(cuid())
+  campaignId  String
+  campaign    Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  mediaAssetId String
+  mediaAsset  MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+  sortOrder   Int        @default(0) // ordering within a campaign
+
+  @@unique([campaignId, mediaAssetId])
+  @@map("campaign_media")
+}
