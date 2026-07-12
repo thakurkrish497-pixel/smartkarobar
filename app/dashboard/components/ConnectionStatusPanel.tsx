@@ -17,6 +17,7 @@ interface ConnectionCardProps {
   gradientFrom: string;
   gradientTo: string;
   isConnecting?: boolean;
+  helperText?: string;
 }
 
 function ConnectionCard({
@@ -30,6 +31,7 @@ function ConnectionCard({
   gradientFrom,
   gradientTo,
   isConnecting,
+  helperText,
 }: ConnectionCardProps) {
   return (
     <div className="glass-card p-5 relative overflow-hidden group">
@@ -132,6 +134,13 @@ function ConnectionCard({
           `Connect ${platform}`
         )}
       </button>
+
+      {/* Helper Text */}
+      {helperText && !connected && (
+        <p className="mt-3 text-[11px] text-center opacity-70 leading-tight" style={{ color: "var(--text-secondary)" }}>
+          {helperText}
+        </p>
+      )}
     </div>
   );
 }
@@ -226,6 +235,7 @@ export default function ConnectionStatusPanel() {
           gradientFrom="#E1306C"
           gradientTo="#F77737"
           isConnecting={connectingPlatform === "instagram"}
+          helperText="Requires a linked Facebook Page. You can create one during login."
         />
         <ConnectionCard
           platform="Google Business"
